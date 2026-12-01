@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Ban,
-  ChevronDown,
   ChevronRight,
   Gift,
   Martini,
@@ -13,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import { actionLabels } from '@/lib/labels'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
@@ -232,13 +231,27 @@ function groupActivity(rows: RecentActivity[]): ActivityGroup[] {
         : group,
     )
     .sort((a, b) => b.latest.localeCompare(a.latest))
-    .slice(0, 6)
+    .slice(0, 3)
 }
 
 function resultTone(result: string | null) {
   if (result === 'success') return 'success'
   if (result === 'already') return 'action'
   return 'stop'
+}
+
+function ActivityResult({ result }: { result: string | null }) {
+  if (result === 'success') {
+    return (
+      <span
+        role="img"
+        aria-label="Success"
+        className="size-2 shrink-0 rounded-full bg-[var(--success)]"
+      />
+    )
+  }
+
+  return <StatusBadge tone={resultTone(result)}>{result ?? '—'}</StatusBadge>
 }
 
 export function DashboardPage() {
@@ -355,6 +368,53 @@ export function DashboardPage() {
         </div>
       </div>
 
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Latest activity</h2>
+          <Link
+            to="/admin/logs"
+            className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            View all activity
+          </Link>
+        </div>
+
+        {activity.length > 0 ? (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+            {activity.map((group) => {
+              const latest =
+                group.kind === 'guest'
+                  ? group.rows[group.rows.length - 1]
+                  : group.row
+
+              return (
+                <li
+                  key={group.key}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {group.kind === 'guest' ? group.guest : actionLabels[group.row.action]}
+                    </p>
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      title={formatDateTime(group.latest)}
+                    >
+                      {group.kind === 'guest'
+                        ? `${group.rows.map((row) => actionLabels[row.action]).join(' · ')} · ${formatRelativeTime(group.latest)}`
+                        : `${group.row.actor_name ?? 'Guest'} · ${formatRelativeTime(group.latest)}`}
+                    </p>
+                  </div>
+                  <ActivityResult result={latest.result} />
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No activity yet.</p>
+        )}
+      </div>
+
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">By team</h2>
@@ -383,83 +443,6 @@ export function DashboardPage() {
               />
             ) : null}
           </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Recent activity</h2>
-          <Link
-            to="/admin/logs"
-            className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            View all activity
-          </Link>
-        </div>
-
-        {activity.length > 0 ? (
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-            {activity.map((group) =>
-              group.kind === 'guest' ? (
-                <li key={group.key}>
-                  <details className="group">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 outline-none hover:bg-muted/40 focus-visible:bg-muted/40 [&::-webkit-details-marker]:hidden">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{group.guest}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {group.rows.map((row) => actionLabels[row.action]).join(' · ')} ·{' '}
-                          {formatDateTime(group.latest)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <StatusBadge tone="neutral">
-                          {group.rows.length} {group.rows.length === 1 ? 'event' : 'events'}
-                        </StatusBadge>
-                        <ChevronDown
-                          className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
-                          aria-hidden
-                        />
-                      </div>
-                    </summary>
-                    <ul className="flex flex-col gap-2 border-t border-border bg-muted/30 px-4 py-3">
-                      {group.rows.map((row) => (
-                        <li key={row.id} className="flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm">{actionLabels[row.action]}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {row.actor_name ?? 'Guest'} · {formatDateTime(row.created_at)}
-                            </p>
-                          </div>
-                          <StatusBadge tone={resultTone(row.result)}>
-                            {row.result ?? '—'}
-                          </StatusBadge>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
-              ) : (
-                <li
-                  key={group.key}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
-                      {actionLabels[group.row.action]}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {group.row.actor_name ?? 'Guest'} · {formatDateTime(group.row.created_at)}
-                    </p>
-                  </div>
-                  <StatusBadge tone={resultTone(group.row.result)}>
-                    {group.row.result ?? '—'}
-                  </StatusBadge>
-                </li>
-              ),
-            )}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">No activity yet.</p>
         )}
       </div>
     </section>
