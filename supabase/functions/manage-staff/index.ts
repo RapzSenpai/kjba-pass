@@ -75,9 +75,10 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  async function auditLog(entry: Record<string, unknown>) {
+  async function auditLog(entry: Record<string, unknown>): Promise<boolean> {
     const { error } = await adminClient.from('activity_logs').insert(entry)
     if (error) console.error('manage-staff: audit log failed', error.code)
+    return !error
   }
 
   const { data: authData, error: authError } = await adminClient.auth.getUser(jwt)
@@ -203,7 +204,7 @@ Deno.serve(async (req) => {
       return json({ ok: false, code: 'server_error', message: 'Account created but could not save staff record. Auth user cleaned up.' }, 500, origin)
     }
 
-    await auditLog({
+    const auditLogged = await auditLog({
       actor_id: callerId,
       actor_name: callerName,
       actor_role: 'admin',
@@ -214,7 +215,7 @@ Deno.serve(async (req) => {
       details: { target_user_id: userId, target_name: fullName },
     })
 
-    return json({ ok: true, user_id: userId }, 200, origin)
+    return json({ ok: true, user_id: userId, audit_logged: auditLogged }, 200, origin)
   }
 
   // ─── ACTION: reset_password ───────────────────────────────────────────────
@@ -255,13 +256,13 @@ Deno.serve(async (req) => {
       return json({ ok: false, code: 'server_error', message: 'Could not reset password.' }, 500, origin)
     }
 
-    await auditLog({
+    const auditLogged = await auditLog({
       actor_id: callerId, actor_name: callerName, actor_role: 'admin',
       action: 'reset_staff_password', station: target.station ?? null, method: 'manual',
       result: 'success', details: { target_user_id: targetId, target_name: target.full_name },
     })
 
-    return json({ ok: true, email: updatedUser.user?.email ?? null }, 200, origin)
+    return json({ ok: true, email: updatedUser.user?.email ?? null, audit_logged: auditLogged }, 200, origin)
   }
 
   // ─── ACTION: set_active ───────────────────────────────────────────────────
@@ -329,13 +330,13 @@ Deno.serve(async (req) => {
       )
     }
 
-    await auditLog({
+    const auditLogged = await auditLog({
       actor_id: callerId, actor_name: callerName, actor_role: 'admin',
       action: 'set_staff_active', station: target.station ?? null, method: 'manual',
       result: 'success', details: { target_user_id: targetId, target_name: target.full_name, active },
     })
 
-    return json({ ok: true }, 200, origin)
+    return json({ ok: true, audit_logged: auditLogged }, 200, origin)
   }
 
   return json({ ok: false, code: 'invalid_input', message: 'Unknown action.' }, 400, origin)

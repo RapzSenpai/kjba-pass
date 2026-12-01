@@ -1,4 +1,4 @@
--- Read-only checks. Run after 01..13. Every row should say PASS.
+-- Read-only checks. Run after 01..20. Every row should say PASS.
 -- The only allowed non-PASS row is SKIP for team_stats_sums while no active admin
 -- exists: create the admin, then re-run. A NOTICE about no active non-admin staff is
 -- also a skip, not a pass.
@@ -68,9 +68,9 @@ union all
 
 select 'get_teams_public',
   case when has_function_privilege('anon', 'public.get_teams()', 'execute')
-        and jsonb_array_length(public.get_teams()) = 23
+        and jsonb_array_length(public.get_teams()) = (select count(*) from public.teams where active)
   then 'PASS' else 'FAIL' end,
-  'anon can execute get_teams and it returns 23 teams'
+  'anon can execute get_teams and it returns every active team'
 
 union all
 
@@ -108,6 +108,47 @@ select 'guests_request_id_index',
       and regexp_replace(lower(pg_get_expr(i.indpred, i.indrelid)), '[()[:space:]]', '', 'g') = 'request_idisnotnull'
   ) then 'PASS' else 'FAIL' end,
   'guests.request_id has a valid unique partial index on (request_id) where request_id is not null'
+
+union all
+
+select 'guests_guest_no',
+  case when not exists (select 1 from public.guests where guest_no is null)
+        and exists (
+          select 1
+          from pg_index i
+          where i.indexrelid = to_regclass('public.guests_guest_no_idx')
+            and i.indrelid = to_regclass('public.guests')
+            and i.indisunique
+            and i.indisvalid
+            and i.indnkeyatts = 1
+            and pg_get_indexdef(i.indexrelid, 1, true) = 'guest_no'
+            -- A partial index would not make guest_no unique across the table.
+            and i.indpred is null
+        )
+        -- The column itself must enforce a number and take it from the sequence.
+        and exists (
+          select 1
+          from pg_attribute a
+          join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+          where a.attrelid = to_regclass('public.guests')
+            and a.attname = 'guest_no'
+            and a.attnotnull
+            and not a.attisdropped
+            and position('guest_no_seq' in pg_get_expr(d.adbin, d.adrelid)) > 0
+        )
+  then 'PASS' else 'FAIL' end,
+  'guest_no is NOT NULL, defaults from public.guest_no_seq, and the unique index is valid'
+
+union all
+
+select 'raffle_pool_guest_no',
+  case when exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'raffle_pool'
+      and column_name = 'guest_no'
+  ) then 'PASS' else 'FAIL' end,
+  'raffle_pool exposes guest_no for the numbered copy list'
 
 union all
 
@@ -183,7 +224,77 @@ select 'team_stats_admin_only_static',
   case when not has_function_privilege('anon', 'public.team_stats()', 'execute')
         and position('is_admin' in pg_get_functiondef('public.team_stats()'::regprocedure)) > 0
   then 'PASS' else 'FAIL' end,
-  'anon cannot execute team_stats; function checks is_admin';
+  'anon cannot execute team_stats; function checks is_admin'
+
+union all
+
+select 'dashboard_stats_winners_exclude_voided',
+  case when position('not gg.voided' in pg_get_functiondef('public.dashboard_stats()'::regprocedure)) > 0
+  then 'PASS' else 'FAIL' end,
+  'dashboard_stats counts only active wins of non-voided guests'
+
+union all
+
+select 'team_stats_active_filter',
+  case when position('t.active' in pg_get_functiondef('public.team_stats()'::regprocedure)) > 0
+  then 'PASS' else 'FAIL' end,
+  'team_stats hides inactive teams that have no guests'
+
+union all
+
+select 'activity_log_indexes',
+  case when (
+    select count(*) from pg_index i
+    where i.indexrelid in (
+      to_regclass('public.activity_logs_action_created_idx'),
+      to_regclass('public.activity_logs_result_created_idx'),
+      to_regclass('public.activity_logs_station_created_idx'),
+      to_regclass('public.activity_logs_actor_trgm_idx')
+    )
+    and i.indisvalid
+  ) = 4 then 'PASS' else 'FAIL' end,
+  'activity log action, result, station and actor indexes exist and are valid'
+
+union all
+
+select 'rename_guest_admin_only',
+  case when exists (
+    select 1
+    from pg_proc p
+    where p.oid = to_regprocedure('public.rename_guest(uuid, text, text)')
+      and has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+      and position('is_admin' in pg_get_functiondef(p.oid)) > 0
+  ) then 'PASS' else 'FAIL' end,
+  'rename_guest exists, checks is_admin, and only authenticated can execute it'
+
+union all
+
+select 'rename_guest_keeps_guest_no_static',
+  case when exists (
+    select 1
+    from pg_proc p
+    where p.oid = to_regprocedure('public.rename_guest(uuid, text, text)')
+      and position('guest_no' in pg_get_functiondef(p.oid)) = 0
+  ) then 'PASS' else 'FAIL' end,
+  'rename_guest exists and does not touch guest_no'
+
+union all
+
+select 'admin_register_guest_admin_only',
+  case when exists (
+    select 1
+    from pg_proc p
+    where p.oid = to_regprocedure('public.admin_register_guest(text, uuid)')
+      and has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+      and position('is_admin' in pg_get_functiondef(p.oid)) > 0
+      and position('registration_open' in pg_get_functiondef(p.oid)) = 0
+      and position('write_log' in pg_get_functiondef(p.oid)) > 0
+      and position('manual' in pg_get_functiondef(p.oid)) > 0
+      and p.prosecdef
+  ) then 'PASS' else 'FAIL' end,
+  'admin_register_guest exists, checks is_admin, skips the registration window, logs a manual register, is security definer, and only authenticated can execute it';
 
 -- Admin-only RPC totals. Impersonate the first active admin through JWT claims
 -- because is_admin() reads auth.uid().

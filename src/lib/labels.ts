@@ -6,6 +6,7 @@ export const actionLabels = {
   claim: 'Claim',
   void_guest: 'Voided guest',
   restore_guest: 'Restored guest',
+  rename_guest: 'Renamed guest',
   undo_check_in: 'Undid check-in',
   undo_claim: 'Undid claim',
   record_winner: 'Recorded winner',
@@ -16,6 +17,7 @@ export const actionLabels = {
   create_staff: 'Created staff',
   reset_staff_password: 'Reset staff password',
   set_staff_active: 'Set staff active',
+  manage_staff: 'Managed staff',
 } satisfies Record<LogAction, string>
 
 export const stationLabels: Record<Station, string> = {

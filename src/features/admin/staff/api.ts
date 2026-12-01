@@ -11,7 +11,7 @@ export type ManageStaffError = {
 }
 
 export type ManageStaffResult<T = Record<string, never>> =
-  | ({ ok: true } & T)
+  | ({ ok: true; audit_logged?: boolean } & T)
   | ManageStaffError
 
 async function call<T = Record<string, never>>(

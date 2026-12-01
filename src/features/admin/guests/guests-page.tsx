@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Download, MoreHorizontal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, MoreHorizontal, UserPlus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/common/confirm-dialog'
@@ -16,10 +16,10 @@ import {
 import { downloadCsv } from '@/lib/csv'
 import { formatDateTime, manilaDateStamp } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
-import type { AdminResult, GuestOverviewRow, TeamStats } from '@/types/db'
+import type { AdminResult, GuestOverviewRow, RegisterGuestResult, Team, TeamStats } from '@/types/db'
 
 const GUEST_COLUMNS =
-  'id, name, team_id, team, site, created_at, checked_in_at, checked_in_method, voided, void_reason, cocktail_claimed, bundle_claimed'
+  'id, guest_no, name, team_id, team, site, created_at, checked_in_at, checked_in_method, voided, void_reason, cocktail_claimed, bundle_claimed'
 const PAGE_SIZE = 50
 const EXPORT_PAGE_SIZE = 1000
 
@@ -28,6 +28,9 @@ type ClaimFilter = 'all' | 'yes' | 'no'
 
 const STATUS_VALUES: StatusFilter[] = ['all', 'registered', 'checked_in', 'voided']
 const CLAIM_VALUES: ClaimFilter[] = ['all', 'yes', 'no']
+
+// Errors that become stale as soon as the name field is edited.
+const NAME_ERROR_CODES = new Set(['name_exists', 'invalid_name', 'same_name'])
 
 const statusOptions = [
   { value: 'all', label: 'All' },
@@ -124,10 +127,12 @@ function dialogCopy(action: GuestAction, name: string) {
 function GuestActions({
   guest,
   onAction,
+  onRename,
   stacked = false,
 }: {
   guest: GuestOverviewRow
   onAction: (guest: GuestOverviewRow, action: GuestAction) => void
+  onRename: (guest: GuestOverviewRow) => void
   stacked?: boolean
 }) {
   const actions = availableActions(guest)
@@ -148,6 +153,15 @@ function GuestActions({
             {SHORT_LABELS[action]}
           </Button>
         ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-11 w-full text-sm"
+          onClick={() => onRename(guest)}
+        >
+          Rename
+        </Button>
       </div>
     )
   }
@@ -171,8 +185,363 @@ function GuestActions({
             {SHORT_LABELS[action]}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuItem onClick={() => onRename(guest)}>Rename</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+function RenameGuestDialog({
+  guest,
+  onClose,
+  onSaved,
+}: {
+  guest: GuestOverviewRow | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const [name, setName] = useState('')
+  const [reason, setReason] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+
+    if (guest && !dialog.open) {
+      setName(guest.name)
+      setReason('')
+      setError(null)
+      dialog.showModal()
+    } else if (!guest && dialog.open) {
+      dialog.close()
+    }
+  }, [guest])
+
+  async function submit() {
+    if (!guest) return
+
+    setPending(true)
+    setError(null)
+
+    try {
+      const { data, error: rpcError } = await supabase.rpc('rename_guest', {
+        p_guest_id: guest.id,
+        p_name: name.trim(),
+        p_reason: reason.trim(),
+      })
+
+      if (rpcError) {
+        setError({ code: 'network', message: 'Could not rename. Check the network and try again.' })
+        return
+      }
+
+      const result = data as AdminResult
+      if (!result.ok) {
+        setError({ code: result.code, message: result.message })
+        return
+      }
+
+      onSaved()
+    } catch {
+      setError({ code: 'network', message: 'Could not rename. Check the network and try again.' })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!pending) onClose()
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border bg-card p-0 text-card-foreground backdrop:bg-foreground/40"
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+        className="flex flex-col gap-4 p-5"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id={titleId} className="text-lg font-semibold">
+            Rename guest
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            The guest number, pass, claims, and wins stay the same. The old name is freed.
+          </p>
+        </div>
+
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Full name
+          <input
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value)
+              setError((current) =>
+                current && NAME_ERROR_CODES.has(current.code) ? null : current,
+              )
+            }}
+            disabled={pending}
+            required
+            minLength={3}
+            maxLength={80}
+            autoComplete="off"
+            className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Reason
+          <input
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value)
+              setError((current) => (current?.code === 'reason_required' ? null : current))
+            }}
+            disabled={pending}
+            required
+            className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+
+        {error ? (
+          <p role="alert" className="rounded-lg bg-[var(--stop-soft)] px-3 py-2 text-sm text-[var(--stop-text)]">
+            {error.message}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 px-4 text-base"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            className="h-11 px-4 text-base"
+            disabled={pending || name.trim().length < 3 || reason.trim() === ''}
+          >
+            {pending ? 'Renaming…' : 'Rename'}
+          </Button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function RegisterGuestDialog({
+  open,
+  onClose,
+  onRegistered,
+}: {
+  open: boolean
+  onClose: () => void
+  onRegistered: (result: { name: string; guest_no: number }) => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const portalContainerRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  const [name, setName] = useState('')
+  const [teamId, setTeamId] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+
+  const teams = useQuery({
+    queryKey: ['admin_teams'],
+    queryFn: async (): Promise<Team[]> => {
+      const { data, error: rpcError } = await supabase.rpc('get_teams')
+      if (rpcError) throw rpcError
+      return (data ?? []) as Team[]
+    },
+    enabled: open,
+  })
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+
+    if (open) {
+      if (!dialog.open) {
+        setName('')
+        setTeamId('')
+        setError(null)
+        dialog.showModal()
+      }
+    } else if (dialog.open) {
+      dialog.close()
+    }
+  }, [open])
+
+  async function submit() {
+    if (pending) return
+
+    setPending(true)
+    setError(null)
+
+    try {
+      const { data, error: rpcError } = await supabase.rpc('admin_register_guest', {
+        p_name: name.trim(),
+        p_team_id: teamId,
+      })
+
+      if (rpcError) {
+        const unauthorized = rpcError.code === '42501' || rpcError.code === 'PGRST301'
+        setError({
+          code: unauthorized ? 'auth' : 'network',
+          message: unauthorized
+            ? 'You are not an active admin. Sign in again.'
+            : 'Could not register. Check the network and try again.',
+        })
+        return
+      }
+
+      const result = data as RegisterGuestResult
+      if (!result.ok) {
+        if (result.code === 'invalid_team') {
+          setTeamId('')
+          void teams.refetch()
+        }
+        setError({ code: result.code, message: result.message })
+        return
+      }
+
+      onRegistered({ name: result.name, guest_no: result.guest_no })
+    } catch {
+      setError({ code: 'network', message: 'Could not register. Check the network and try again.' })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const teamList = teams.data ?? []
+  const toledoTeams = teamList.filter((team) => team.site === 'Toledo')
+  const talisayTeams = teamList.filter((team) => team.site === 'Talisay')
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!pending) onClose()
+      }}
+      className="relative m-auto w-[calc(100%-2rem)] max-w-md overflow-visible rounded-xl border border-border bg-card p-0 text-card-foreground backdrop:bg-foreground/40 open:flex open:flex-col"
+    >
+      <div ref={portalContainerRef} className="pointer-events-none absolute inset-0 overflow-visible" />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+        className="flex flex-col gap-4 p-5"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id={titleId} className="text-lg font-semibold">
+            Register guest
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            For a guest without a phone. No pass is shown; staff find them by name under Find Guest.
+          </p>
+        </div>
+
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Full name
+          <input
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value)
+              setError((current) =>
+                current && NAME_ERROR_CODES.has(current.code) ? null : current,
+              )
+            }}
+            disabled={pending}
+            required
+            minLength={3}
+            maxLength={80}
+            autoComplete="off"
+            className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+
+        <SelectField
+          label="Team"
+          value={teamId || null}
+          onValueChange={(next) => {
+            setTeamId(next)
+            setError((current) => (current?.code === 'invalid_team' ? null : current))
+          }}
+          placeholder="Select team"
+          disabled={pending || teams.isPending || teams.isError || teamList.length === 0}
+          container={portalContainerRef}
+          groups={[
+            {
+              label: 'Toledo Team',
+              options: toledoTeams.map((team) => ({ value: team.id, label: team.name })),
+            },
+            {
+              label: 'Talisay Team',
+              options: talisayTeams.map((team) => ({ value: team.id, label: team.name })),
+            },
+          ]}
+        />
+
+        {teams.isPending ? (
+          <p className="text-sm text-muted-foreground">Loading teams…</p>
+        ) : teams.isError || teamList.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>{teams.isError ? 'Could not load teams.' : 'No active teams available.'}</span>
+            {teams.isError ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => void teams.refetch()}
+              >
+                Try again
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="rounded-lg bg-[var(--stop-soft)] px-3 py-2 text-sm text-[var(--stop-text)]">
+            {error.message}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 px-4 text-base"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            className="h-11 px-4 text-base"
+            disabled={pending || name.trim().length < 3 || !teamId}
+          >
+            {pending ? 'Registering…' : 'Register guest'}
+          </Button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 
@@ -180,9 +549,13 @@ export function GuestsPage() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [selected, setSelected] = useState<{ guest: GuestOverviewRow; action: GuestAction } | null>(null)
+  const [renameTarget, setRenameTarget] = useState<GuestOverviewRow | null>(null)
+  const [registerOpen, setRegisterOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [exporting, setExporting] = useState(false)
   const searchTimer = useRef<number | null>(null)
+  const pendingQuery = useRef<string | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const teamFilter = params.get('team') ?? ''
   const rawSite = params.get('site')
@@ -192,12 +565,39 @@ export function GuestsPage() {
   const cocktail = readFilter(params.get('cocktail'), CLAIM_VALUES, 'all')
   const bundle = readFilter(params.get('bundle'), CLAIM_VALUES, 'all')
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
+  // Changes on any filter, page, or search change, so the effect below can cancel
+  // a queued search even when the navigation keeps q the same.
+  const searchKey = params.toString()
 
   useEffect(() => {
     return () => {
       if (searchTimer.current) window.clearTimeout(searchTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    // Only the debounce's own commit counts as ours: it clears the timer before it
+    // writes the URL. A matching query with the timer still queued came from
+    // navigation (Back/forward or a link), so it must cancel the timer instead.
+    if (
+      pendingQuery.current !== null &&
+      pendingQuery.current === query &&
+      searchTimer.current === null
+    ) {
+      pendingQuery.current = null
+      return
+    }
+
+    // Any other URL change (link, Back, redirect, filter) wins: drop the draft and its timer.
+    pendingQuery.current = null
+    if (searchTimer.current) {
+      window.clearTimeout(searchTimer.current)
+      searchTimer.current = null
+    }
+
+    const input = searchInputRef.current
+    if (input) input.value = query
+  }, [query, searchKey])
 
   function updateFilters(next: Record<string, string | null>) {
     setParams(
@@ -254,7 +654,9 @@ export function GuestsPage() {
 
   function onSearchChange(value: string) {
     if (searchTimer.current) window.clearTimeout(searchTimer.current)
+    pendingQuery.current = value.trim()
     searchTimer.current = window.setTimeout(() => {
+      searchTimer.current = null
       updateFilters({ q: value.trim() || null })
     }, 300)
   }
@@ -264,8 +666,11 @@ export function GuestsPage() {
     to: number,
     applyFilters: boolean,
     exportCursor?: { afterId: string | null },
+    withCount = true,
   ) {
-    let request = supabase.from('guest_overview').select(GUEST_COLUMNS, { count: 'exact' })
+    let request = supabase
+      .from('guest_overview')
+      .select(GUEST_COLUMNS, withCount ? { count: 'exact' } : {})
 
     if (applyFilters) {
       if (teamFilter === 'none') request = request.is('team_id', null)
@@ -362,7 +767,7 @@ export function GuestsPage() {
       toast.success('Done.')
       setSelected(null)
       void queryClient.invalidateQueries({ queryKey: ['guest_overview'] })
-      void queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
       void queryClient.invalidateQueries({ queryKey: ['team_stats'] })
     } catch {
       toast.error('Could not complete. Check the network and try again.')
@@ -371,24 +776,61 @@ export function GuestsPage() {
     }
   }
 
+  function onRenamed() {
+    setRenameTarget(null)
+    toast.success('Guest renamed.')
+    void queryClient.invalidateQueries({ queryKey: ['guest_overview'] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
+    void queryClient.invalidateQueries({ queryKey: ['search_guests'] })
+  }
+
+  function onGuestRegistered(result: { name: string; guest_no: number }) {
+    setRegisterOpen(false)
+    toast.success(
+      `Registered #${String(result.guest_no).padStart(2, '0')} ${result.name}. Staff can find them by name.`,
+    )
+    void queryClient.invalidateQueries({ queryKey: ['guest_overview'] })
+    void queryClient.invalidateQueries({ queryKey: ['team_stats'] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
+    void queryClient.invalidateQueries({ queryKey: ['search_guests'] })
+  }
+
   async function collectGuests(applyFilters: boolean) {
     const all: GuestOverviewRow[] = []
     let afterId: string | null = null
+    let expected: number | null = null
 
-    // Cursor on the primary key keeps batches stable while rows are inserted mid-export.
+    // Cursor on the primary key keeps each batch stable, but a guest registered mid-export
+    // can still be missed (ids are random UUIDs); export after registration closes.
+    // Stop only on an empty page: a short page can be the project's Max Rows cap.
     for (;;) {
-      const { data, error } = await buildGuestsQuery(0, EXPORT_PAGE_SIZE - 1, applyFilters, {
-        afterId,
-      })
+      const { data, error, count } = await buildGuestsQuery(
+        0,
+        EXPORT_PAGE_SIZE - 1,
+        applyFilters,
+        { afterId },
+        expected === null,
+      )
       if (error) throw error
+
+      if (expected === null) expected = count ?? 0
 
       const pageRows = (data ?? []) as GuestOverviewRow[]
       all.push(...pageRows)
-      if (pageRows.length < EXPORT_PAGE_SIZE) break
+      if (pageRows.length === 0) break
       afterId = pageRows[pageRows.length - 1].id
     }
 
-    return all.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    // Counts are a partial check, not proof: a guest entering and another leaving the
+    // filtered set between reads can keep the total equal while a row is missed.
+    // Take the larger of the two counts and use it only to catch truncation.
+    const { count: finalCount, error: countError } = await buildGuestsQuery(0, 0, applyFilters)
+    if (countError) throw countError
+
+    return {
+      rows: all.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+      expected: Math.max(expected ?? 0, finalCount ?? 0),
+    }
   }
 
   async function exportGuests(applyFilters: boolean) {
@@ -400,9 +842,16 @@ export function GuestsPage() {
     setExporting(true)
 
     try {
-      const exportRows = await collectGuests(applyFilters)
+      const { rows: exportRows, expected } = await collectGuests(applyFilters)
+
+      if (exportRows.length < expected) {
+        toast.error(`Export incomplete: got ${exportRows.length} of ${expected} guests. Try again.`)
+        return
+      }
+
       const csv: string[][] = [
         [
+          'No.',
           'Name',
           'Team',
           'Site',
@@ -417,6 +866,7 @@ export function GuestsPage() {
 
       for (const guest of exportRows) {
         csv.push([
+          String(guest.guest_no).padStart(2, '0'),
           guest.name,
           guest.team ?? 'Unassigned',
           guest.site ?? '',
@@ -430,7 +880,7 @@ export function GuestsPage() {
       }
 
       downloadCsv(`kjba-guests-${manilaDateStamp()}.csv`, csv)
-      await supabase.rpc('log_admin_action', {
+      const { error: logError } = await supabase.rpc('log_admin_action', {
         p_action: 'export_guests',
         p_details: applyFilters
           ? {
@@ -444,6 +894,7 @@ export function GuestsPage() {
           : {},
       })
       toast.success('CSV downloaded.')
+      if (logError) toast.warning('CSV downloaded, but the audit log could not be written.')
     } catch {
       toast.error('Export failed. Check the network and try again.')
     } finally {
@@ -472,6 +923,16 @@ export function GuestsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Guest Management</h1>
         <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 px-4 text-base"
+            disabled={exporting}
+            onClick={() => setRegisterOpen(true)}
+          >
+            <UserPlus className="size-4" aria-hidden />
+            Register guest
+          </Button>
           <Button
             type="button"
             className="h-11 px-4 text-base"
@@ -514,7 +975,7 @@ export function GuestsPage() {
             label: 'Toledo Team',
             options: toledoTeams.flatMap((team) =>
               team.id
-                ? [{ value: `team:${team.id}`, label: `${team.name} (${team.registered})` }]
+                ? [{ value: `team:${team.id}`, label: `${team.name} (${team.registered} registered)` }]
                 : [],
             ),
           },
@@ -522,7 +983,7 @@ export function GuestsPage() {
             label: 'Talisay Team',
             options: talisayTeams.flatMap((team) =>
               team.id
-                ? [{ value: `team:${team.id}`, label: `${team.name} (${team.registered})` }]
+                ? [{ value: `team:${team.id}`, label: `${team.name} (${team.registered} registered)` }]
                 : [],
             ),
           },
@@ -533,7 +994,7 @@ export function GuestsPage() {
                   options: [
                     {
                       value: 'team:none',
-                      label: `Unassigned (${unassignedTeam.registered})`,
+                      label: `Unassigned (${unassignedTeam.registered} registered)`,
                     },
                   ],
                 },
@@ -560,6 +1021,7 @@ export function GuestsPage() {
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         Search
         <input
+          ref={searchInputRef}
           defaultValue={query}
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Guest name"
@@ -631,6 +1093,7 @@ export function GuestsPage() {
                 <table className="w-full min-w-[900px] text-left text-sm">
                   <thead className="border-b border-border bg-muted/50 text-xs text-muted-foreground">
                     <tr>
+                      <th className="px-3 py-2 font-medium">No.</th>
                       <th className="px-3 py-2 font-medium">Name</th>
                       <th className="px-3 py-2 font-medium">Team</th>
                       <th className="px-3 py-2 font-medium">Site</th>
@@ -647,6 +1110,9 @@ export function GuestsPage() {
 
                       return (
                         <tr key={guest.id}>
+                          <td className="px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
+                            {String(guest.guest_no).padStart(2, '0')}
+                          </td>
                           <td className="px-3 py-2 font-medium whitespace-nowrap">
                             {guest.name}
                           </td>
@@ -673,6 +1139,7 @@ export function GuestsPage() {
                               <GuestActions
                                 guest={guest}
                                 onAction={(g, action) => setSelected({ guest: g, action })}
+                                onRename={setRenameTarget}
                               />
                             </div>
                           </td>
@@ -704,6 +1171,10 @@ export function GuestsPage() {
 
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                         <div>
+                          <dt className="text-xs text-muted-foreground">No.</dt>
+                          <dd className="tabular-nums">{String(guest.guest_no).padStart(2, '0')}</dd>
+                        </div>
+                        <div>
                           <dt className="text-xs text-muted-foreground">Registered</dt>
                           <dd>{formatDateTime(guest.created_at)}</dd>
                         </div>
@@ -721,6 +1192,7 @@ export function GuestsPage() {
                         guest={guest}
                         stacked
                         onAction={(g, action) => setSelected({ guest: g, action })}
+                        onRename={setRenameTarget}
                       />
                     </li>
                   )
@@ -771,6 +1243,18 @@ export function GuestsPage() {
         onCancel={() => {
           if (!pending) setSelected(null)
         }}
+      />
+
+      <RenameGuestDialog
+        guest={renameTarget}
+        onClose={() => setRenameTarget(null)}
+        onSaved={onRenamed}
+      />
+
+      <RegisterGuestDialog
+        open={registerOpen}
+        onClose={() => setRegisterOpen(false)}
+        onRegistered={onGuestRegistered}
       />
     </section>
   )

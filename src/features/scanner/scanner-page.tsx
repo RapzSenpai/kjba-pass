@@ -43,6 +43,22 @@ function readTab(): Tab {
   }
 }
 
+function rpcErrorMessage(error: { code?: string; message?: string }): string {
+  const code = error.code ?? ''
+  const message = (error.message ?? '').toLowerCase()
+
+  if (code === 'PGRST301' || message.includes('jwt') || message.includes('session')) {
+    return 'Session expired. Sign in again.'
+  }
+  if (code === '42501' || message.includes('not_authorized') || message.includes('permission denied')) {
+    return 'Your session or station is not authorized.'
+  }
+  if (code === '57014' || message.includes('timeout') || message.includes('timed out')) {
+    return 'Server took too long. Try again.'
+  }
+  return 'Connection problem. Check the network and try again.'
+}
+
 export function ScannerPage() {
   const { session } = useSession()
   const profile = useStaffProfile(session?.user.id)
@@ -81,7 +97,7 @@ export function ScannerPage() {
               })
 
         if (error) {
-          setRpcError('Connection problem. Check the network and try again.')
+          setRpcError(rpcErrorMessage(error))
           return
         }
 

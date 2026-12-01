@@ -42,7 +42,7 @@ kjba-pass/
 ├─ docs/
 │  └─ EVENT_DAY.md          # Complete runbook for staff & admin on event day
 ├─ supabase/
-│  ├─ sql/                  # Numbered idempotent database migrations (01-10, 99)
+│  ├─ sql/                  # Numbered database migrations (01-20, 99)
 │  ├─ templates/            # Admin, staff, and load testing SQL templates
 │  ├─ functions/            # Supabase Edge Functions (register-guest)
 │  ├─ README.md             # Database apply guide

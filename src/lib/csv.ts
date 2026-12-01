@@ -13,6 +13,9 @@ export function downloadCsv(filename: string, rows: Cell[][]) {
   const link = document.createElement('a')
   link.href = url
   link.download = filename
+  document.body.appendChild(link)
   link.click()
-  URL.revokeObjectURL(url)
+  link.remove()
+  // iOS Safari can cancel the download if the URL is revoked immediately.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -32,6 +32,7 @@ export function ResetPasswordDialog({
   const operationRef = useRef(0)
   const [showPw, setShowPw] = useState(false)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
+  const [auditWarning, setAuditWarning] = useState<string | null>(null)
 
   const {
     register,
@@ -52,6 +53,7 @@ export function ResetPasswordDialog({
         operationRef.current += 1
         reset({ password: generatePassword() })
         setCredentials(null)
+        setAuditWarning(null)
         setShowPw(false)
         dialog.showModal()
       }
@@ -77,6 +79,11 @@ export function ResetPasswordDialog({
 
     setCredentials({ email: result.email ?? '(no email on file)', password: values.password })
     toast.success('Password reset.')
+    if (result.audit_logged === false) {
+      const warning = 'Password reset, but the audit log could not be written.'
+      setAuditWarning(warning)
+      toast.warning(warning, { duration: 8000 })
+    }
   }
 
   function handleCredentialsDone() {
@@ -90,7 +97,7 @@ export function ResetPasswordDialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault()
-        if (!isSubmitting) onClose()
+        if (!isSubmitting && !credentials) onClose()
       }}
       onClose={onClose}
       className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl border border-border bg-card p-0 shadow-xl backdrop:bg-black/40 open:flex open:flex-col"
@@ -102,6 +109,7 @@ export function ResetPasswordDialog({
           <StaffCredentialsPanel
             email={credentials.email}
             password={credentials.password}
+            auditWarning={auditWarning}
             onClose={handleCredentialsDone}
           />
         ) : (

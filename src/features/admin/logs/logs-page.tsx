@@ -57,6 +57,10 @@ function resultLabel(result: string | null): string {
   return '—'
 }
 
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
+
 export function LogsPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -86,7 +90,7 @@ export function LogsPage() {
       if (from) request = request.gte('created_at', `${from}T00:00:00+08:00`)
       if (to) request = request.lte('created_at', `${to}T23:59:59.999+08:00`)
       if (station !== 'all') request = request.eq('station', station)
-      if (debouncedActor) request = request.ilike('actor_name', `%${debouncedActor}%`)
+      if (debouncedActor) request = request.ilike('actor_name', `%${escapeLike(debouncedActor)}%`)
       if (method !== 'all') request = request.eq('method', method)
       if (result !== 'all') request = request.eq('result', result)
       if (action !== 'all') request = request.eq('action', action)

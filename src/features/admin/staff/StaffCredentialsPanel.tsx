@@ -6,10 +6,13 @@ import { Button } from '@/components/ui/button'
 export function StaffCredentialsPanel({
   email,
   password,
+  auditWarning,
   onClose,
 }: {
   email: string
   password: string
+  /** Rendered inline: toasts sit behind a modal <dialog> and cannot be read here. */
+  auditWarning?: string | null
   onClose: () => void
 }) {
   const [showPw, setShowPw] = useState(false)
@@ -50,6 +53,15 @@ export function StaffCredentialsPanel({
       </dl>
 
       <p className="text-xs opacity-75 font-medium">⚠ This password is shown only once.</p>
+
+      {auditWarning ? (
+        <p
+          role="status"
+          className="rounded-lg border border-current/30 px-3 py-2 text-xs font-semibold"
+        >
+          ⚠ {auditWarning}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button

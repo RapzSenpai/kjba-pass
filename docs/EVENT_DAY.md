@@ -47,10 +47,23 @@ This runbook covers operational instructions for staff and administrators at the
 
 ### Help Desk
 - 1 staff/admin phone on `/scan` using the **Find Guest** tab.
+- **Find Guest** is available on every station phone, but each account can only perform its own station's action:
+  - **Entrance** account: search the guest by name and check them in.
+  - **Cocktail** account: search the guest by name and claim the cocktail.
+  - **Bundle of Joy** account: search the guest by name and claim the bundle.
+  - **Admin** account: use the station selector on `/scan` to perform any of the three actions.
 - If guest lost their QR or phone died:
-  - Search guest by name (minimum 3 characters).
-  - Confirm identity and manually check in or claim for them.
-  - All manual actions are recorded in activity logs.
+  - Search guest by name (minimum 3 characters), confirm identity, then perform your station's action. All manual actions are recorded in activity logs.
+  - A cocktail or bundle phone cannot check a guest in — send the guest to an entrance phone.
+- If the guest has no phone at all (or never registered):
+  - Open `/admin/guests` on the admin phone or laptop.
+  - Click **Register guest**, enter the full name, select their team, and submit.
+  - The toast shows the assigned guest number. No pass is shown; use **Find Guest** by name for check-in and booth claims.
+  - If the name already exists, do not create a duplicate: search the guest list and use **Rename** if the name is misspelled.
+- If a name is misspelled or someone pre-registered another person's name:
+  - Open `/admin/guests` and find the record.
+  - Use the row actions menu → **Rename**.
+  - Enter the corrected name and a reason. The guest keeps their guest number, pass, and claims; the old name is freed for the real guest.
 
 ### Booths (Cocktail & Bundle of Joy)
 - Stationed staff scan guest QR to claim.
@@ -61,13 +74,15 @@ This runbook covers operational instructions for staff and administrators at the
 - Keep `/admin` dashboard open on laptop or tablet to monitor live turnout counts.
 - Before each raffle spin:
   1. Open `/admin/raffle`.
-  2. Click **Copy Eligible Names** (copies only checked-in, non-voided, non-winning guests).
-  3. Paste names into external spin-the-wheel tool.
-  4. Spin the wheel to determine the winner.
-  5. Under "Record winner", enter guest name and prize won, then click **Record Winner**.
+  2. Click **Copy raffle names**. This copies only checked-in, non-voided, non-winning guests as `01 Name`, one per line.
+  3. Paste the numbered list into the external spin-the-wheel tool.
+  4. Check that the pool count on screen matches the number of names you just pasted. If they differ, copy the names again before spinning.
+  5. Spin the wheel to determine the winner.
+  6. Click **Add winner**, pick the numbered guest from the dropdown, enter the prize, then click **Add winner**.
+  7. Re-copy the names after every win or void before the next spin.
 - **Absent Winner Handling**:
   - If winner is not present to claim within the announced time window:
-  - Locate winner in the winners table and click **Void Winner**.
+  - Locate winner in the winners table and click **Void**.
   - Choose reason "Absent" and do **NOT** return to pool ("Must be present to win" rule).
   - Re-copy fresh eligible pool and spin again.
 
@@ -83,9 +98,14 @@ This runbook covers operational instructions for staff and administrators at the
 
 ## 4. After the Event
 
-- [ ] Export all guest records:
-  - Go to `/admin/guests`.
-  - Click **Export CSV** (includes check-in status, claim flags, and timestamps).
-  - Store backup copy securely.
-- [ ] Close event:
+- [ ] Close registration first:
   - In `/admin/settings`, turn off **Registration Open** and **Check-in Open**.
+  - While an export below is running, nobody may use **Register guest** on `/admin/guests`; a guest added mid-export can be missed by that export.
+- [ ] Export all guest records (only after registration is closed):
+  - Go to `/admin/guests`.
+  - Click **Export all (CSV)** for everyone. With a filter active, the export button changes to **Export this team (CSV)** for a team, **Export this site (CSV)** for a site, or **Export filtered (CSV)** for a name search or the status/claim filters.
+  - The CSV includes the guest number, check-in status, claim flags, and timestamps.
+  - Compare the row count (minus the header) with the guest-list total on `/admin/guests` under the same filters (“Showing X to Y of N guests”). For **Export all (CSV)** use the unfiltered total. Do not compare against the dashboard's Registered tile — it counts only active, non-voided guests and ignores the filters.
+  - Export after registration is closed. The export reads the guest list in batches, so a guest registered while an export is running can be missed.
+  - Guest numbers may have gaps; that is normal and does not mean a guest is missing.
+  - Store a backup copy securely.

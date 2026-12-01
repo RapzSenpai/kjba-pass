@@ -13,6 +13,8 @@ import type { AdminResult, RafflePoolEntry, SettingsRow, WinnerWithGuest } from 
 
 const WINNER_COLUMNS =
   'id, guest_id, prize, drawn_at, drawn_by, voided, void_reason, voided_at, return_to_pool, guests(name)'
+const POOL_PAGE_SIZE = 1000
+const WINNER_PAGE_SIZE = 1000
 
 type RaffleWinner = Omit<WinnerWithGuest, 'guests'> & { guest_name: string | null }
 
@@ -48,8 +50,18 @@ function downloadText(filename: string, text: string) {
   const link = document.createElement('a')
   link.href = url
   link.download = filename
+  document.body.appendChild(link)
   link.click()
-  URL.revokeObjectURL(url)
+  link.remove()
+  // iOS Safari can cancel the download if the URL is revoked immediately.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function numberedNames(entries: RafflePoolEntry[], separator: string): string {
+  return [...entries]
+    .sort((a, b) => a.guest_no - b.guest_no)
+    .map((entry) => `${String(entry.guest_no).padStart(2, '0')} ${entry.name}`)
+    .join(separator)
 }
 
 function AddWinnerDialog({
@@ -119,7 +131,10 @@ function AddWinnerDialog({
           label="Guest"
           value={selectedId}
           onValueChange={setSelectedId}
-          options={pool.map((entry) => ({ value: entry.id, label: entry.name }))}
+          options={pool.map((entry) => ({
+            value: entry.id,
+            label: `${String(entry.guest_no).padStart(2, '0')} ${entry.name}`,
+          }))}
           placeholder={pool.length === 0 ? 'No eligible guests' : 'Select a guest'}
           disabled={pool.length === 0}
           container={portalContainerRef}
@@ -180,29 +195,40 @@ export function RafflePage() {
 
   const pool = useQuery({
     queryKey: ['raffle_pool'],
-    queryFn: async (): Promise<RafflePoolEntry[]> => {
-      const { data, error } = await supabase.from('raffle_pool').select('id, name').order('name')
-
-      if (error) throw error
-      return (data ?? []) as RafflePoolEntry[]
-    },
+    queryFn: fetchPool,
     refetchInterval: 5000,
   })
 
   const winners = useQuery({
     queryKey: ['winners'],
     queryFn: async (): Promise<RaffleWinner[]> => {
-      const { data, error } = await supabase
-        .from('winners')
-        .select(WINNER_COLUMNS)
-        .order('drawn_at', { ascending: false })
+      const all: RawWinner[] = []
+      let afterId: string | null = null
 
-      if (error) throw error
+      for (;;) {
+        let request = supabase
+          .from('winners')
+          .select(WINNER_COLUMNS)
+          .order('id', { ascending: true })
+          .limit(WINNER_PAGE_SIZE)
 
-      return ((data ?? []) as unknown as RawWinner[]).map((winner) => {
-        const { guests, ...rest } = winner
-        return { ...rest, guest_name: winnerGuestName(guests) }
-      })
+        if (afterId) request = request.gt('id', afterId)
+
+        const { data, error } = await request
+        if (error) throw error
+
+        const pageRows = (data ?? []) as unknown as RawWinner[]
+        all.push(...pageRows)
+        if (pageRows.length === 0) break
+        afterId = pageRows[pageRows.length - 1].id
+      }
+
+      return all
+        .sort((a, b) => b.drawn_at.localeCompare(a.drawn_at) || a.id.localeCompare(b.id))
+        .map((winner) => {
+          const { guests, ...rest } = winner
+          return { ...rest, guest_name: winnerGuestName(guests) }
+        })
     },
     refetchInterval: 5000,
   })
@@ -218,22 +244,41 @@ export function RafflePage() {
   })
 
   async function fetchPool(): Promise<RafflePoolEntry[]> {
-    const { data, error } = await supabase.from('raffle_pool').select('id, name').order('name')
+    const all: RafflePoolEntry[] = []
+    let afterNo: number | null = null
 
-    if (error) throw error
-    return (data ?? []) as RafflePoolEntry[]
+    for (;;) {
+      let request = supabase
+        .from('raffle_pool')
+        .select('id, name, guest_no')
+        .order('guest_no', { ascending: true })
+        .limit(POOL_PAGE_SIZE)
+
+      if (afterNo !== null) request = request.gt('guest_no', afterNo)
+
+      const { data, error } = await request
+      if (error) throw error
+
+      const pageRows = (data ?? []) as RafflePoolEntry[]
+      all.push(...pageRows)
+      if (pageRows.length === 0) break
+      afterNo = pageRows[pageRows.length - 1].guest_no
+    }
+
+    return all
   }
 
   async function copyNames() {
     try {
       const entries = await fetchPool()
+      queryClient.setQueryData(['raffle_pool'], entries)
 
       if (entries.length === 0) {
         toast.error('Raffle pool is empty.')
         return
       }
 
-      const text = entries.map((entry) => entry.name).join('\n')
+      const text = numberedNames(entries, '\n')
       let copied = false
 
       if (navigator.clipboard?.writeText) {
@@ -268,6 +313,7 @@ export function RafflePage() {
 
     try {
       const entries = await fetchPool()
+      queryClient.setQueryData(['raffle_pool'], entries)
 
       if (entries.length === 0) {
         toast.error('Raffle pool is empty.')
@@ -276,7 +322,7 @@ export function RafflePage() {
 
       downloadText(
         `kjba-raffle-${manilaDateStamp()}.txt`,
-        entries.map((entry) => entry.name).join('\r\n'),
+        numberedNames(entries, '\r\n'),
       )
       toast.success(`Downloaded ${entries.length} names.`)
     } catch {
@@ -311,7 +357,7 @@ export function RafflePage() {
       setAddOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
       void queryClient.invalidateQueries({ queryKey: ['winners'] })
-      void queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
     } catch {
       setAddError('Could not record the winner. Check the network and try again.')
     } finally {
@@ -346,7 +392,7 @@ export function RafflePage() {
       setVoidTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
       void queryClient.invalidateQueries({ queryKey: ['winners'] })
-      void queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
     } catch {
       toast.error('Could not void the winner. Check the network and try again.')
     } finally {

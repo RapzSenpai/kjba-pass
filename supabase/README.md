@@ -22,6 +22,12 @@ Run these once, in order:
 | `sql/12_teams.sql` | Teams, sites, registration team requirement, per-team stats |
 | `sql/13_audit_fixes.sql` | Idempotent registration, atomic winner, name/letter check, dashboard snapshot, audit gaps |
 | `sql/14_event_name.sql` | Rename the event to "Safelinx Christmas Party" |
+| `sql/15_guest_numbers_and_team.sql` | Guest numbers for admin lists and the Utility Personnel team |
+| `sql/16_raffle_pool_guest_numbers.sql` | Add guest numbers to the raffle pool copy list |
+| `sql/17_dashboard_team_stats.sql` | Exclude wins of voided guests; hide retired teams with no guests |
+| `sql/18_activity_log_indexes.sql` | Index the activity-log filters and actor search |
+| `sql/19_rename_guest.sql` | Admin rename RPC that keeps guest numbers and frees the old name |
+| `sql/20_admin_register_guest.sql` | Admin-only registration for guests without a phone; ignores the public registration window |
 | `sql/99_verify.sql` | Read-only checks after the files above; every row must say PASS (the only allowed SKIP is `team_stats_sums` until an active admin exists) |
 
 Tick each row in `APPLIED.md` after running it.
@@ -30,7 +36,25 @@ Tick each row in `APPLIED.md` after running it.
 
 `13_audit_fixes.sql` changes the registration and dashboard contracts. Apply it, redeploy `register-guest` and `manage-staff`, then deploy the frontend. Reversing that order breaks registration and the dashboard.
 
+**Before deploying the guest-number frontend:** run `15_guest_numbers_and_team.sql` and `16_raffle_pool_guest_numbers.sql`. The admin guest list, export and raffle copy list select `guest_no`; without them those pages fail.
+
+**Before deploying this audit-fix frontend:** run `17_dashboard_team_stats.sql` and `19_rename_guest.sql`. The dashboard counts and the Rename Guest action depend on them. `18_activity_log_indexes.sql` is performance-only and can be run at the same time.
+
+**Before deploying the manual-registration UI:** run `20_admin_register_guest.sql`. The **Register guest** button on `/admin/guests` calls it. No Edge Function change is needed.
+
+**Optional:** redeploy `manage-staff` to surface its new "audit log could not be written" warning. The frontend works with the old function; the field is optional.
+
 When a new function is added later, run its `grant execute` line in a new numbered SQL file. Never edit a file that has already been applied.
+
+## Known limits
+
+- Guest numbers are unique and never reused, but gaps are normal: a failed insert or duplicate-name retry can consume a number. Gaps are accepted (owner decision, 1 Dec 2026); gapless numbering is not a requirement.
+- Do not re-run `15_guest_numbers_and_team.sql` once guests exist. Its `setval` can lower `guest_no_seq` below numbers already assigned, so the next registration either collides with the existing row (unique index failure) or, if that guest was deleted, silently reuses their number. Reapplying that file is not a supported recovery path.
+- Manual registration still enforces unique names. If the guest already registered online, search the guest list and use Rename for a misspelling instead of creating a duplicate. No pass is shown for this guest, so staff must use Find Guest by name.
+- Guest export and the raffle copy list page through Supabase's Max Rows setting. Before an export, close public registration and make sure nobody uses **Register guest**; then compare the CSV row count (minus the header) with the guest-list total on `/admin/guests` under the same filters (unfiltered for **Export all**). The dashboard's Registered tile counts only active, non-voided guests and ignores filters.
+- Guest export is not a single database snapshot: it reads batches by id cursor, so a guest registered during the export can be missed. Run it only after registration closes. The row-count comparison is a partial safeguard: a registration and a void between reads can leave the total unchanged while a row is missed. A server-side single-snapshot export is deliberately deferred; build it before relying on exports while registration is open or above the project's Max Rows limit.
+- Raffle eligibility is checked when names are copied, and the list is read in pages by `guest_no`. Above the project's Max Rows limit (1000) that is not a single snapshot, so a win, void or check-in between pages can make the copied list inconsistent; the pool is one request at event size. A server-side single-snapshot raffle export is deliberately deferred. Re-copy after every win or void so the wheel matches the pool.
+- There is no offline scan queue. The backup code is a fallback for a QR that will not scan, not for a lost connection: restore the network before using it.
 
 ## Tables
 
@@ -46,7 +70,7 @@ When a new function is added later, run its `grant execute` line in a new number
 
 Views: `raffle_pool` (eligible names for the wheel), `guest_overview` (admin guest list with claim flags, team, site, no secrets).
 
-Functions: `get_teams()` feeds the registration dropdown; `team_stats()` feeds the dashboard's per-team counts. Both are granted explicitly in `12_teams.sql`.
+Functions: `get_teams()` feeds the registration dropdown; `team_stats()` feeds the dashboard's per-team counts. Both are granted explicitly in `12_teams.sql`. `admin_register_guest()` backs the **Register guest** dialog on `/admin/guests`; it is admin-only, granted in `20_admin_register_guest.sql`, and writes a `register` log with method `manual`.
 
 ## Auth setup
 
@@ -54,7 +78,7 @@ Functions: `get_teams()` feeds the registration dropdown; `team_stats()` feeds t
 2. Create the admin user in **Authentication > Users > Add user** and auto-confirm it.
 3. Copy that user's UUID into `templates/create_admin.sql`, replace the placeholder values, and run it once.
 4. Create each staff user the same way and run `templates/add_staff.sql` with their UUID, name, and station (`entrance`, `cocktail`, or `bundle`).
-5. `templates/dummy_guests.sql` inserts 400 test guests for load verification, with cleanup statements included.
+5. `templates/dummy_guests.sql` inserts 400 test guests for load verification, with cleanup statements included. Run it only on a staging project: deleted dummy rows still consume guest numbers.
 
 The templates are **not** part of the run order. They are run once per person or as needed for testing.
 
@@ -91,7 +115,7 @@ Supports three actions (POST body `{ action, ...fields }`):
 - `reset_password` — updates password for a `role = 'staff'` target only.
 - `set_active` — toggles `staff.active` and bans/unbans the Auth user.
 
-Admin rows and the caller's own row are protected. All actions are written to `activity_logs` directly (not via `write_log()`).
+Admin rows and the caller's own row are protected. All actions are written to `activity_logs` directly (not via `write_log()`). If that insert fails, the response includes `audit_logged: false` and the admin UI shows a warning; the account change still succeeds. Redeploy this function to get that signal.
 
 The first admin account is still created via `templates/create_admin.sql`. See **Auth setup** above.
 
@@ -115,4 +139,10 @@ Written in Phase 8.
 | `sql/12_teams.sql` | Teams, sites, registration team requirement, per-team stats |
 | `sql/13_audit_fixes.sql` | Idempotent registration, atomic winner, name/letter check, dashboard snapshot, audit gaps |
 | `sql/14_event_name.sql` | Rename the event to "Safelinx Christmas Party" |
+| `sql/15_guest_numbers_and_team.sql` | Guest numbers for admin lists and the Utility Personnel team |
+| `sql/16_raffle_pool_guest_numbers.sql` | Add guest numbers to the raffle pool copy list |
+| `sql/17_dashboard_team_stats.sql` | Exclude wins of voided guests; hide retired teams with no guests |
+| `sql/18_activity_log_indexes.sql` | Index the activity-log filters and actor search |
+| `sql/19_rename_guest.sql` | Admin rename RPC that keeps guest numbers and frees the old name |
+| `sql/20_admin_register_guest.sql` | Admin-only registration for guests without a phone; ignores the public registration window |
 | `sql/99_verify.sql` | Read-only PASS/FAIL checks |

@@ -29,6 +29,7 @@ export type LogAction =
   | 'claim'
   | 'void_guest'
   | 'restore_guest'
+  | 'rename_guest'
   | 'undo_check_in'
   | 'undo_claim'
   | 'record_winner'
@@ -39,6 +40,7 @@ export type LogAction =
   | 'create_staff'
   | 'reset_staff_password'
   | 'set_staff_active'
+  | 'manage_staff'
 
 export type ManageStaffAction = 'create' | 'reset_password' | 'set_active'
 
@@ -149,6 +151,7 @@ export type SearchGuest = {
 
 export type GuestOverviewRow = {
   id: string
+  guest_no: number
   name: string
   team_id: string | null
   team: string | null
@@ -165,6 +168,7 @@ export type GuestOverviewRow = {
 export type RafflePoolEntry = {
   id: string
   name: string
+  guest_no: number
 }
 
 export type WinnerRow = {
@@ -237,4 +241,8 @@ export type DashboardStats = {
 
 export type AdminResult =
   | { ok: true; winner_id?: string }
+  | { ok: false; code: string; message: string }
+
+export type RegisterGuestResult =
+  | { ok: true; name: string; guest_no: number; team: string; site: TeamSite }
   | { ok: false; code: string; message: string }

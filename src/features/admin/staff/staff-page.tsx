@@ -133,6 +133,9 @@ export function StaffPage() {
         return
       }
       toast.success(next ? 'Account activated.' : 'Account deactivated.')
+      if (result.audit_logged === false) {
+        toast.warning('Account updated, but the audit log could not be written.')
+      }
       invalidate()
       void queryClient.invalidateQueries({ queryKey: ['staff', row.user_id] })
     } catch {

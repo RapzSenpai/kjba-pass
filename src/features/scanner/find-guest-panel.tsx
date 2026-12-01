@@ -92,6 +92,7 @@ export function FindGuestPanel({
         <ul className="flex flex-col gap-2">
           {results.map((guest) => {
             const done = isDone(guest, station)
+            const blocked = done || guest.voided
 
             return (
               <li key={guest.id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
@@ -119,12 +120,12 @@ export function FindGuestPanel({
                 </div>
                 <Button
                   type="button"
-                  variant={done ? 'outline' : 'default'}
+                  variant={blocked ? 'outline' : 'default'}
                   className="h-11 w-full text-base"
-                  disabled={done || pending}
+                  disabled={blocked || pending}
                   onClick={() => setSelected(guest)}
                 >
-                  {done ? labels.done : labels.action}
+                  {guest.voided ? 'Voided' : done ? labels.done : labels.action}
                 </Button>
               </li>
             )

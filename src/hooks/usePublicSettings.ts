@@ -6,6 +6,7 @@ export function usePublicSettings() {
   return useQuery({
     queryKey: ['public-settings'],
     queryFn: () => guestRpc<PublicSettings>('get_public_settings', {}),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: () => (document.visibilityState === 'visible' ? 30_000 : false),
   })
 }

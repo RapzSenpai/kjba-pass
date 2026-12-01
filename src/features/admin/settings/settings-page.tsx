@@ -67,10 +67,17 @@ function SettingsForm({ row }: { row: SettingsRow }) {
           updated_at: new Date().toISOString(),
         })
         .eq('id', 1)
+        .eq('updated_at', row.updated_at)
         .select('id')
 
-      if (error || !data || data.length === 0) {
+      if (error) {
         toast.error('Could not save settings. Check the network and try again.')
+        return
+      }
+
+      if (!data || data.length === 0) {
+        toast.error('Settings changed by another admin. Reloaded the latest values.')
+        void queryClient.invalidateQueries({ queryKey: ['settings'] })
         return
       }
 

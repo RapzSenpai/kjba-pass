@@ -279,10 +279,17 @@ export function DashboardPage() {
         <h1 className="text-2xl font-semibold">Dashboard</h1>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span
-            className="size-2 rounded-full bg-[var(--success)] motion-safe:animate-pulse"
+            className={cn(
+              'size-2 rounded-full',
+              snapshot.isError ? 'bg-[var(--stop)]' : 'bg-[var(--success)] motion-safe:animate-pulse',
+            )}
             aria-hidden
           />
-          Live · updates every 5s
+          {snapshot.isError
+            ? 'Offline · retrying'
+            : snapshot.isFetching
+              ? 'Updating…'
+              : 'Live · updates every 5s'}
         </span>
       </div>
 
