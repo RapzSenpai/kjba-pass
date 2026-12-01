@@ -82,6 +82,17 @@ Functions: `get_teams()` feeds the registration dropdown; `team_stats()` feeds t
 
 The templates are **not** part of the run order. They are run once per person or as needed for testing.
 
+## Pre-handover reset (owner only)
+
+`templates/reset_event_data.sql` clears all guests, claims, winners, and activity logs; resets guest numbers to 1; and returns the event switches to a clean pre-event state. It keeps staff, teams, and the event name/date/venue.
+
+1. Select and run only the read-only preview at the top; confirm the counts are test data.
+2. Export the four tables as CSV or take a Supabase backup.
+3. Select and run the reset during downtime, then the verification queries.
+4. Run `sql/99_verify.sql`; every row must still say PASS.
+
+This is destructive and is **not** part of the run order. Never run it after real guest data exists. `activity_logs` is normally append-only; the script uses `TRUNCATE` as the documented owner-only exception, and the trigger stays installed. The next guest after a reset is `#01`.
+
 ## Acceptance checks
 
 - `sql/99_verify.sql` returns PASS on every row.
