@@ -70,6 +70,8 @@ export type PublicSettings = {
   notice_text: string
   registration_open: boolean
   registration_closes_at: string | null
+  cocktail_enabled: boolean
+  bundle_enabled: boolean
 }
 
 export type RegisterRequest = {
@@ -171,6 +173,11 @@ export type RafflePoolEntry = {
   guest_no: number
 }
 
+export type RaffleLateEntry = RafflePoolEntry & {
+  created_at: string
+  checked_in_at: string
+}
+
 export type WinnerRow = {
   id: string
   guest_id: string
@@ -226,6 +233,7 @@ export type SettingsRow = {
   cocktail_enabled: boolean
   bundle_enabled: boolean
   raffle_locked: boolean
+  raffle_locked_at: string | null
   updated_at: string
 }
 

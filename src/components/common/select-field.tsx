@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 export type SelectFieldOption = {
   value: string
   label: string
+  disabled?: boolean
 }
 
 export type SelectFieldGroup = {
@@ -93,7 +94,7 @@ export function SelectField({
             <SelectGroup key={group.label || index}>
               {group.label ? <SelectLabel>{group.label}</SelectLabel> : null}
               {group.options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
+                <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
                   {option.label}
                 </SelectItem>
               ))}

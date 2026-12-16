@@ -151,6 +151,25 @@ Deno.serve(async (req) => {
         400, origin,
       )
     }
+    if (station === 'cocktail' || station === 'bundle') {
+      const { data: stationSettings } = await adminClient
+        .from('settings')
+        .select('cocktail_enabled, bundle_enabled')
+        .eq('id', 1)
+        .single()
+
+      const enabled =
+        station === 'cocktail'
+          ? stationSettings?.cocktail_enabled !== false
+          : stationSettings?.bundle_enabled !== false
+
+      if (!enabled) {
+        return json(
+          { ok: false, code: 'invalid_input', message: 'Selected station is disabled.', field: 'station' },
+          400, origin,
+        )
+      }
+    }
     if (password.length < 10 || password.length > 72) {
       return json(
         { ok: false, code: 'invalid_input', message: 'Password must be 10–72 characters.', field: 'password' },

@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/common/confirm-dialog'
 import { SelectField } from '@/components/common/select-field'
 import { StatusBadge } from '@/components/common/status-badge'
 import { Button } from '@/components/ui/button'
+import { usePublicSettings } from '@/hooks/usePublicSettings'
 import { useSession } from '@/hooks/useSession'
 import { formatDateTime } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
@@ -78,6 +79,25 @@ function RowActions({
 export function StaffPage() {
   const queryClient = useQueryClient()
   const { session } = useSession()
+  const settings = usePublicSettings()
+  const cocktailEnabled = settings.data?.cocktail_enabled ?? true
+  const bundleEnabled = settings.data?.bundle_enabled ?? true
+
+  function isStationEnabled(target: Station): boolean {
+    if (target === 'cocktail') return cocktailEnabled
+    if (target === 'bundle') return bundleEnabled
+    return true
+  }
+
+  function optionsForStation(current: Station) {
+    return stationOptions
+      .filter((opt) => isStationEnabled(opt.value) || opt.value === current)
+      .map((opt) =>
+        isStationEnabled(opt.value)
+          ? opt
+          : { ...opt, label: `${opt.label} (Disabled)`, disabled: true },
+      )
+  }
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [resetTarget, setResetTarget] = useState<StaffRow | null>(null)
@@ -229,7 +249,7 @@ export function StaffPage() {
                             ariaLabel={`Station for ${row.full_name}`}
                             value={row.station ?? 'entrance'}
                             onValueChange={(next) => void updateStation(row.user_id, next as Station)}
-                            options={stationOptions}
+                            options={optionsForStation(row.station ?? 'entrance')}
                             disabled={busy}
                             compact
                             className="w-40"
@@ -302,7 +322,7 @@ export function StaffPage() {
                             ariaLabel={`Station for ${row.full_name}`}
                             value={row.station ?? 'entrance'}
                             onValueChange={(next) => void updateStation(row.user_id, next as Station)}
-                            options={stationOptions}
+                            options={optionsForStation(row.station ?? 'entrance')}
                             disabled={busy}
                             className="mt-1 w-full"
                           />

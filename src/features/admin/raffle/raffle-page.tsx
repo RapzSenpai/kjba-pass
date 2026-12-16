@@ -9,7 +9,13 @@ import { Switch } from '@/components/ui/switch'
 import { SelectField } from '@/components/common/select-field'
 import { formatDateTime, manilaDateStamp } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
-import type { AdminResult, RafflePoolEntry, SettingsRow, WinnerWithGuest } from '@/types/db'
+import type {
+  AdminResult,
+  RaffleLateEntry,
+  RafflePoolEntry,
+  SettingsRow,
+  WinnerWithGuest,
+} from '@/types/db'
 
 const WINNER_COLUMNS =
   'id, guest_id, prize, drawn_at, drawn_by, voided, void_reason, voided_at, return_to_pool, guests(name)'
@@ -192,6 +198,7 @@ export function RafflePage() {
   const [lockPending, setLockPending] = useState(false)
   const [confirmLock, setConfirmLock] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [downloadingLate, setDownloadingLate] = useState(false)
 
   const pool = useQuery({
     queryKey: ['raffle_pool'],
@@ -243,6 +250,15 @@ export function RafflePage() {
     },
   })
 
+  const hasCutoff = Boolean(settings.data?.raffle_locked || settings.data?.raffle_locked_at)
+
+  const latePool = useQuery({
+    queryKey: ['raffle_late_pool'],
+    enabled: hasCutoff,
+    queryFn: fetchLatePool,
+    refetchInterval: 5000,
+  })
+
   async function fetchPool(): Promise<RafflePoolEntry[]> {
     const all: RafflePoolEntry[] = []
     let afterNo: number | null = null
@@ -268,6 +284,43 @@ export function RafflePage() {
     return all
   }
 
+  async function fetchLatePool(): Promise<RaffleLateEntry[]> {
+    const all: RaffleLateEntry[] = []
+    let afterNo: number | null = null
+
+    for (;;) {
+      let request = supabase
+        .from('raffle_late_pool')
+        .select('id, name, guest_no, created_at, checked_in_at')
+        .order('guest_no', { ascending: true })
+        .limit(POOL_PAGE_SIZE)
+
+      if (afterNo !== null) request = request.gt('guest_no', afterNo)
+
+      const { data, error } = await request
+      if (error) throw error
+
+      const pageRows = (data ?? []) as RaffleLateEntry[]
+      all.push(...pageRows)
+      if (pageRows.length === 0) break
+      afterNo = pageRows[pageRows.length - 1].guest_no
+    }
+
+    return all
+  }
+
+  async function copyTextWithClipboard(text: string): Promise<boolean> {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch {
+        return copyWithFallback(text)
+      }
+    }
+    return copyWithFallback(text)
+  }
+
   async function copyNames() {
     try {
       const entries = await fetchPool()
@@ -278,19 +331,7 @@ export function RafflePage() {
         return
       }
 
-      const text = numberedNames(entries, '\n')
-      let copied = false
-
-      if (navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(text)
-          copied = true
-        } catch {
-          copied = false
-        }
-      }
-
-      if (!copied) copied = copyWithFallback(text)
+      const copied = await copyTextWithClipboard(numberedNames(entries, '\n'))
 
       if (!copied) {
         toast.error('Could not copy names. Use Download .txt instead.')
@@ -305,6 +346,57 @@ export function RafflePage() {
       if (logError) toast.warning('Copied, but the audit log could not be written.')
     } catch {
       toast.error('Could not copy names. Check the network and try again.')
+    }
+  }
+
+  async function copyLateNames() {
+    try {
+      const entries = await fetchLatePool()
+      queryClient.setQueryData(['raffle_late_pool'], entries)
+
+      if (entries.length === 0) {
+        toast.error('No post-lock check-ins to copy.')
+        return
+      }
+
+      const copied = await copyTextWithClipboard(numberedNames(entries, '\n'))
+      if (!copied) {
+        toast.error('Could not copy names. Use Download .txt instead.')
+        return
+      }
+
+      toast.success(`Copied ${entries.length} post-lock names.`)
+      const { error: logError } = await supabase.rpc('log_admin_action', {
+        p_action: 'copy_raffle_names',
+        p_details: { count: entries.length, list: 'post_lock' },
+      })
+      if (logError) toast.warning('Copied, but the audit log could not be written.')
+    } catch {
+      toast.error('Could not copy names. Check the network and try again.')
+    }
+  }
+
+  async function downloadLateNames() {
+    setDownloadingLate(true)
+
+    try {
+      const entries = await fetchLatePool()
+      queryClient.setQueryData(['raffle_late_pool'], entries)
+
+      if (entries.length === 0) {
+        toast.error('No post-lock check-ins to download.')
+        return
+      }
+
+      downloadText(
+        `kjba-raffle-late-${manilaDateStamp()}.txt`,
+        numberedNames(entries, '\r\n'),
+      )
+      toast.success(`Downloaded ${entries.length} post-lock names.`)
+    } catch {
+      toast.error('Download failed. Check the network and try again.')
+    } finally {
+      setDownloadingLate(false)
     }
   }
 
@@ -404,25 +496,22 @@ export function RafflePage() {
     setLockPending(true)
 
     try {
-      const { data, error } = await supabase
-        .from('settings')
-        .update({ raffle_locked: locked, updated_at: new Date().toISOString() })
-        .eq('id', 1)
-        .select('id')
+      const { data, error } = await supabase.rpc('set_raffle_lock', { p_locked: locked })
 
-      if (error || !data || data.length === 0) {
+      if (error || !(data as { ok?: boolean } | null)?.ok) {
         toast.error('Could not update the raffle lock. Check the network and try again.')
         return
       }
 
-      toast.success(locked ? 'Raffle pool locked. Check-in is blocked.' : 'Raffle pool unlocked.')
+      toast.success(
+        locked
+          ? 'Raffle pool locked. New check-ins will not enter the official pool.'
+          : 'Raffle pool unlocked. Original frozen cutoff is preserved.',
+      )
       setConfirmLock(false)
       void queryClient.invalidateQueries({ queryKey: ['settings'] })
-      const { error: logError } = await supabase.rpc('log_admin_action', {
-        p_action: 'update_settings',
-        p_details: { raffle_locked: locked },
-      })
-      if (logError) toast.warning('Raffle lock saved, but the audit log could not be written.')
+      void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
+      void queryClient.invalidateQueries({ queryKey: ['raffle_late_pool'] })
     } catch {
       toast.error('Could not update the raffle lock. Check the network and try again.')
     } finally {
@@ -434,6 +523,9 @@ export function RafflePage() {
   const winnerRows = winners.data ?? []
   const poolCount = pool.data?.length
   const hasPool = (poolCount ?? 0) > 0
+  const lateRows = latePool.data ?? []
+  const lateCount = latePool.data?.length
+  const hasLatePool = (lateCount ?? 0) > 0
 
   return (
     <section className="flex flex-col gap-6">
@@ -523,7 +615,7 @@ export function RafflePage() {
             </StatusBadge>
           </div>
           <p className="text-sm text-muted-foreground">
-            While locked, nobody can check in. Existing claims are unaffected.
+            Freezes the official raffle pool. Guests can still register and check in, but late check-ins go to a separate list.
           </p>
           <div className="mt-auto flex items-center justify-between gap-3">
             <label htmlFor={lockId} className="text-sm font-medium">
@@ -542,6 +634,83 @@ export function RafflePage() {
           </div>
         </div>
       </div>
+
+      {hasCutoff ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <h2 className="text-lg font-semibold">Post-lock check-ins</h2>
+              <p className="text-sm text-muted-foreground">
+                Checked in after the pool was locked · excluded from the official raffle pool.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-baseline gap-1.5">
+              <span className="text-2xl font-semibold leading-none tabular-nums">
+                {lateCount === undefined ? '—' : lateCount.toLocaleString()}
+              </span>
+              <span className="text-xs font-medium text-muted-foreground">late</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 px-4 text-base"
+              disabled={latePool.isPending || !hasLatePool}
+              onClick={() => void copyLateNames()}
+            >
+              <Copy className="size-4" aria-hidden />
+              Copy late names
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 px-4 text-base text-muted-foreground hover:text-foreground"
+              disabled={latePool.isPending || downloadingLate || !hasLatePool}
+              onClick={() => void downloadLateNames()}
+            >
+              <Download className="size-4" aria-hidden />
+              {downloadingLate ? 'Downloading…' : 'Download late names'}
+            </Button>
+          </div>
+
+          {latePool.isError && !latePool.data ? (
+            <div className="flex items-center gap-2">
+              <p className="text-xs text-destructive">Could not load post-lock check-ins.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => void latePool.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : !latePool.isPending && !hasLatePool ? (
+            <p className="text-xs text-muted-foreground">
+              No guests checked in after the pool was locked.
+            </p>
+          ) : hasLatePool ? (
+            <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+              {lateRows.map((entry) => (
+                <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="font-medium break-words">
+                    <span className="me-2 font-mono text-xs text-muted-foreground">
+                      {String(entry.guest_no).padStart(2, '0')}
+                    </span>
+                    {entry.name}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatDateTime(entry.checked_in_at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">Winners log</h2>
@@ -683,7 +852,7 @@ export function RafflePage() {
       <ConfirmDialog
         open={confirmLock}
         title="Lock the raffle pool?"
-        description="No one can check in while the pool is locked. Unlock it after the raffle."
+        description="Current eligible guests become the official raffle pool. Guests who check in after locking are listed separately below."
         confirmLabel="Lock pool"
         destructive
         pending={lockPending}

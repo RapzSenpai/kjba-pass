@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/common/confirm-dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { Button } from '@/components/ui/button'
+import { usePublicSettings } from '@/hooks/usePublicSettings'
 import { supabase } from '@/lib/supabase'
 import type { SearchGuest, Station } from '@/types/db'
 
@@ -36,6 +37,9 @@ export function FindGuestPanel({
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [selected, setSelected] = useState<SearchGuest | null>(null)
+  const settings = usePublicSettings()
+  const cocktailEnabled = settings.data?.cocktail_enabled ?? true
+  const bundleEnabled = settings.data?.bundle_enabled ?? true
   const labels = actionLabels[station]
 
   useEffect(() => {
@@ -109,10 +113,10 @@ export function FindGuestPanel({
                     {guest.checked_in_at ? (
                       <StatusBadge tone="success">Checked in</StatusBadge>
                     ) : null}
-                    {guest.cocktail_claimed ? (
+                    {cocktailEnabled && guest.cocktail_claimed ? (
                       <StatusBadge tone="success">Cocktail</StatusBadge>
                     ) : null}
-                    {guest.bundle_claimed ? (
+                    {bundleEnabled && guest.bundle_claimed ? (
                       <StatusBadge tone="success">Bundle</StatusBadge>
                     ) : null}
                     {guest.voided ? <StatusBadge tone="stop">Voided</StatusBadge> : null}

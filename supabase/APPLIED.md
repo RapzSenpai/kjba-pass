@@ -24,7 +24,8 @@ Tick a row after you run that file in the Supabase SQL Editor.
 | `sql/18_activity_log_indexes.sql` | no | | Run after 17_dashboard_team_stats.sql |
 | `sql/19_rename_guest.sql` | no | | Run after 18_activity_log_indexes.sql |
 | `sql/20_admin_register_guest.sql` | no | | Run after 19_rename_guest.sql |
-| `sql/99_verify.sql` | no | | Read-only checks; run after 01..20 |
+| `sql/21_lock_pool_and_public_stations.sql` | no | | Run after 20_admin_register_guest.sql |
+| `sql/99_verify.sql` | no | | Read-only checks; run after 01..21 |
 | `templates/create_admin.sql` | no | | Not part of the run order |
 | `templates/add_staff.sql` | no | | Not part of the run order |
 | `templates/dummy_guests.sql` | no | | Load test script, not part of run order |

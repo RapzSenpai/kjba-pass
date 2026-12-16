@@ -37,6 +37,8 @@ function PassCard({ title, children }: { title: string; children: ReactNode }) {
 export function PassPage() {
   const { token } = useParams<{ token: string }>()
   const settings = usePublicSettings()
+  const cocktailEnabled = settings.data?.cocktail_enabled ?? true
+  const bundleEnabled = settings.data?.bundle_enabled ?? true
 
   const passQuery = useQuery({
     queryKey: ['pass', token],
@@ -46,8 +48,17 @@ export function PassPage() {
     refetchInterval: (query) => {
       if (document.visibilityState !== 'visible') return false
       const data = query.state.data
-      if (data && (!data.ok || data.voided || (data.checked_in && data.cocktail_claimed && data.bundle_claimed))) return false
-      return 10000
+      if (
+        data &&
+        (!data.ok ||
+          data.voided ||
+          (data.checked_in &&
+            (!cocktailEnabled || data.cocktail_claimed) &&
+            (!bundleEnabled || data.bundle_claimed)))
+      ) {
+        return false
+      }
+      return 3000
     },
     queryFn: () => guestRpc<GuestPass>('get_pass', { p_token: token ?? '' }),
   })
@@ -143,8 +154,8 @@ export function PassPage() {
 
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">
             <StatusRow done={pass.checked_in} label="Checked in" />
-            <StatusRow done={pass.cocktail_claimed} label="Cocktail" />
-            <StatusRow done={pass.bundle_claimed} label="Bundle of Joy" />
+            {cocktailEnabled ? <StatusRow done={pass.cocktail_claimed} label="Cocktail" /> : null}
+            {bundleEnabled ? <StatusRow done={pass.bundle_claimed} label="Bundle of Joy" /> : null}
           </ul>
 
           <PassCard title="Keep this pass">

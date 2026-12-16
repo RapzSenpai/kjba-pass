@@ -2,30 +2,10 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/common/checkbox'
+import { Switch } from '@/components/ui/switch'
 import { formatDateTime } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
 import type { SettingsRow } from '@/types/db'
-
-// Stored timestamps are timestamptz; these inputs read and write Manila wall time.
-function toManilaInput(value: string | null): string {
-  if (!value) return ''
-  return new Date(new Date(value).getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 16)
-}
-
-function fromManilaInput(value: string): string | null {
-  return value ? `${value}:00+08:00` : null
-}
-
-function isPast(value: string): boolean {
-  return value !== '' && new Date(`${value}:00+08:00`).getTime() < Date.now()
-}
-
-function FieldWarning({ show }: { show: boolean }) {
-  if (!show) return null
-
-  return <p className="text-xs text-[var(--action-text)]">This time is already in the past.</p>
-}
 
 function SettingsForm({ row }: { row: SettingsRow }) {
   const queryClient = useQueryClient()
@@ -34,11 +14,7 @@ function SettingsForm({ row }: { row: SettingsRow }) {
   const [venue, setVenue] = useState(row.venue)
   const [notice, setNotice] = useState(row.notice_text)
   const [registrationOpen, setRegistrationOpen] = useState(row.registration_open)
-  const [registrationClosesAt, setRegistrationClosesAt] = useState(
-    toManilaInput(row.registration_closes_at),
-  )
   const [checkinOpen, setCheckinOpen] = useState(row.checkin_open)
-  const [checkinClosesAt, setCheckinClosesAt] = useState(toManilaInput(row.checkin_closes_at))
   const [cocktailEnabled, setCocktailEnabled] = useState(row.cocktail_enabled)
   const [bundleEnabled, setBundleEnabled] = useState(row.bundle_enabled)
   const [saving, setSaving] = useState(false)
@@ -59,9 +35,9 @@ function SettingsForm({ row }: { row: SettingsRow }) {
           venue: venue.trim(),
           notice_text: notice.trim(),
           registration_open: registrationOpen,
-          registration_closes_at: fromManilaInput(registrationClosesAt),
+          registration_closes_at: null,
           checkin_open: checkinOpen,
-          checkin_closes_at: fromManilaInput(checkinClosesAt),
+          checkin_closes_at: null,
           cocktail_enabled: cocktailEnabled,
           bundle_enabled: bundleEnabled,
           updated_at: new Date().toISOString(),
@@ -86,9 +62,7 @@ function SettingsForm({ row }: { row: SettingsRow }) {
         p_action: 'update_settings',
         p_details: {
           registration_open: registrationOpen,
-          registration_closes_at: fromManilaInput(registrationClosesAt),
           checkin_open: checkinOpen,
-          checkin_closes_at: fromManilaInput(checkinClosesAt),
           cocktail_enabled: cocktailEnabled,
           bundle_enabled: bundleEnabled,
         },
@@ -163,60 +137,75 @@ function SettingsForm({ row }: { row: SettingsRow }) {
       </div>
 
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
-        <h2 className="text-lg font-semibold">Registration</h2>
+        <h2 className="text-lg font-semibold">Registration &amp; Check-in</h2>
 
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col">
+            <label htmlFor="setting-registration-open" className="text-sm font-medium">
+              Registration
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {registrationOpen ? 'Open for new guests' : 'Closed'}
+            </span>
+          </div>
+          <Switch
+            id="setting-registration-open"
             checked={registrationOpen}
             onCheckedChange={setRegistrationOpen}
           />
-          Registration open
-        </label>
+        </div>
 
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Closes at (optional)
-          <input
-            type="datetime-local"
-            value={registrationClosesAt}
-            onChange={(event) => setRegistrationClosesAt(event.target.value)}
-            className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <div className="flex flex-col">
+            <label htmlFor="setting-checkin-open" className="text-sm font-medium">
+              Check-in
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {checkinOpen ? 'Open at entrance' : 'Closed for staff'}
+            </span>
+          </div>
+          <Switch
+            id="setting-checkin-open"
+            checked={checkinOpen}
+            onCheckedChange={setCheckinOpen}
           />
-          <FieldWarning show={isPast(registrationClosesAt)} />
-        </label>
-      </div>
-
-      <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
-        <h2 className="text-lg font-semibold">Check-in</h2>
-
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox checked={checkinOpen} onCheckedChange={setCheckinOpen} />
-          Check-in open
-        </label>
-
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Closes at (optional)
-          <input
-            type="datetime-local"
-            value={checkinClosesAt}
-            onChange={(event) => setCheckinClosesAt(event.target.value)}
-            className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <FieldWarning show={isPast(checkinClosesAt)} />
-        </label>
+        </div>
       </div>
 
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
         <h2 className="text-lg font-semibold">Stations</h2>
 
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox checked={cocktailEnabled} onCheckedChange={setCocktailEnabled} />
-          Cocktail enabled
-        </label>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col">
+            <label htmlFor="setting-cocktail-enabled" className="text-sm font-medium">
+              Cocktail
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {cocktailEnabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+          <Switch
+            id="setting-cocktail-enabled"
+            checked={cocktailEnabled}
+            onCheckedChange={setCocktailEnabled}
+          />
+        </div>
 
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox checked={bundleEnabled} onCheckedChange={setBundleEnabled} />
-          Bundle of Joy enabled
-        </label>
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <div className="flex flex-col">
+            <label htmlFor="setting-bundle-enabled" className="text-sm font-medium">
+              Bundle of Joy
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {bundleEnabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+          <Switch
+            id="setting-bundle-enabled"
+            checked={bundleEnabled}
+            onCheckedChange={setBundleEnabled}
+          />
+        </div>
       </div>
 
       <div className="flex items-center gap-3">

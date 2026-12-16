@@ -63,6 +63,7 @@ set registration_open      = false,
     cocktail_enabled       = true,
     bundle_enabled         = true,
     raffle_locked          = false,
+    raffle_locked_at       = null,
     updated_at             = now()
 where id = 1;
 
@@ -88,7 +89,7 @@ union all select 'teams',         count(*) from public.teams;
 -- last_value = 1 and is_called = false means the next guest is #01.
 select last_value, is_called from public.guest_no_seq;
 
-select registration_open, checkin_open, raffle_locked,
+select registration_open, checkin_open, raffle_locked, raffle_locked_at,
        cocktail_enabled, bundle_enabled,
        registration_closes_at, checkin_closes_at
 from public.settings

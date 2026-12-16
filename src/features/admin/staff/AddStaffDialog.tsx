@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { SelectField } from '@/components/common/select-field'
+import { usePublicSettings } from '@/hooks/usePublicSettings'
 import { createStaff, mapError } from './api'
 import { generatePassword } from './generatePassword'
 import { StaffCredentialsPanel } from './StaffCredentialsPanel'
@@ -37,6 +38,14 @@ export function AddStaffDialog({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const portalContainerRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const settings = usePublicSettings()
+  const cocktailEnabled = settings.data?.cocktail_enabled ?? true
+  const bundleEnabled = settings.data?.bundle_enabled ?? true
+  const availableStations = stationOptions.filter((opt) => {
+    if (opt.value === 'cocktail') return cocktailEnabled
+    if (opt.value === 'bundle') return bundleEnabled
+    return true
+  })
   const [showPw, setShowPw] = useState(false)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
   const [auditWarning, setAuditWarning] = useState<string | null>(null)
@@ -154,7 +163,7 @@ export function AddStaffDialog({
               label="Station"
               value={station}
               onValueChange={(v) => setValue('station', v as Station)}
-              options={stationOptions}
+              options={availableStations}
               container={portalContainerRef}
             />
             {errors.station && (
