@@ -14,6 +14,9 @@ const DashboardPage = lazy(() => import('@/features/admin/dashboard/dashboard-pa
 const GuestsPage = lazy(() => import('@/features/admin/guests/guests-page').then((m) => ({ default: m.GuestsPage })))
 const StaffPage = lazy(() => import('@/features/admin/staff/staff-page').then((m) => ({ default: m.StaffPage })))
 const RafflePage = lazy(() => import('@/features/admin/raffle/raffle-page').then((m) => ({ default: m.RafflePage })))
+const RaffleWheelPage = lazy(() =>
+  import('@/features/admin/raffle/raffle-wheel-page').then((m) => ({ default: m.RaffleWheelPage })),
+)
 const LogsPage = lazy(() => import('@/features/admin/logs/logs-page').then((m) => ({ default: m.LogsPage })))
 const SettingsPage = lazy(() => import('@/features/admin/settings/settings-page').then((m) => ({ default: m.SettingsPage })))
 
@@ -61,6 +64,7 @@ export function AppRoutes() {
         </Route>
 
         <Route element={<RequireRole allowed={['admin']} />}>
+          <Route path="/admin/raffle/wheel" element={<RaffleWheelPage />} />
           <Route element={<AdminLayout />}>
             <Route path="/admin" element={<DashboardPage />} />
             <Route path="/admin/guests" element={<GuestsPage />} />
