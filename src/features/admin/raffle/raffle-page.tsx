@@ -1,12 +1,18 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Download, Plus, Trophy } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Copy, Dices, Download, Plus, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/common/confirm-dialog'
 import { StatusBadge } from '@/components/common/status-badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { SelectField } from '@/components/common/select-field'
+import {
+  POOL_PAGE_SIZE,
+  RAFFLE_POOL_QUERY_KEY,
+  fetchRafflePool,
+} from '@/features/admin/raffle/raffle-queries'
 import { formatDateTime, manilaDateStamp } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
 import type {
@@ -19,7 +25,6 @@ import type {
 
 const WINNER_COLUMNS =
   'id, guest_id, prize, drawn_at, drawn_by, voided, void_reason, voided_at, return_to_pool, guests(name)'
-const POOL_PAGE_SIZE = 1000
 const WINNER_PAGE_SIZE = 1000
 
 type RaffleWinner = Omit<WinnerWithGuest, 'guests'> & { guest_name: string | null }
@@ -188,6 +193,7 @@ function AddWinnerDialog({
 }
 
 export function RafflePage() {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const lockId = useId()
   const [addOpen, setAddOpen] = useState(false)
@@ -201,8 +207,8 @@ export function RafflePage() {
   const [downloadingLate, setDownloadingLate] = useState(false)
 
   const pool = useQuery({
-    queryKey: ['raffle_pool'],
-    queryFn: fetchPool,
+    queryKey: RAFFLE_POOL_QUERY_KEY,
+    queryFn: fetchRafflePool,
     refetchInterval: 5000,
   })
 
@@ -259,31 +265,6 @@ export function RafflePage() {
     refetchInterval: 5000,
   })
 
-  async function fetchPool(): Promise<RafflePoolEntry[]> {
-    const all: RafflePoolEntry[] = []
-    let afterNo: number | null = null
-
-    for (;;) {
-      let request = supabase
-        .from('raffle_pool')
-        .select('id, name, guest_no')
-        .order('guest_no', { ascending: true })
-        .limit(POOL_PAGE_SIZE)
-
-      if (afterNo !== null) request = request.gt('guest_no', afterNo)
-
-      const { data, error } = await request
-      if (error) throw error
-
-      const pageRows = (data ?? []) as RafflePoolEntry[]
-      all.push(...pageRows)
-      if (pageRows.length === 0) break
-      afterNo = pageRows[pageRows.length - 1].guest_no
-    }
-
-    return all
-  }
-
   async function fetchLatePool(): Promise<RaffleLateEntry[]> {
     const all: RaffleLateEntry[] = []
     let afterNo: number | null = null
@@ -323,8 +304,8 @@ export function RafflePage() {
 
   async function copyNames() {
     try {
-      const entries = await fetchPool()
-      queryClient.setQueryData(['raffle_pool'], entries)
+      const entries = await fetchRafflePool()
+      queryClient.setQueryData(RAFFLE_POOL_QUERY_KEY, entries)
 
       if (entries.length === 0) {
         toast.error('Raffle pool is empty.')
@@ -404,8 +385,8 @@ export function RafflePage() {
     setDownloading(true)
 
     try {
-      const entries = await fetchPool()
-      queryClient.setQueryData(['raffle_pool'], entries)
+      const entries = await fetchRafflePool()
+      queryClient.setQueryData(RAFFLE_POOL_QUERY_KEY, entries)
 
       if (entries.length === 0) {
         toast.error('Raffle pool is empty.')
@@ -447,7 +428,7 @@ export function RafflePage() {
 
       toast.success('Winner recorded.')
       setAddOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
+      void queryClient.invalidateQueries({ queryKey: RAFFLE_POOL_QUERY_KEY })
       void queryClient.invalidateQueries({ queryKey: ['winners'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
     } catch {
@@ -482,7 +463,7 @@ export function RafflePage() {
 
       toast.success(returnToPool ? 'Winner voided and returned to the pool.' : 'Winner voided.')
       setVoidTarget(null)
-      void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
+      void queryClient.invalidateQueries({ queryKey: RAFFLE_POOL_QUERY_KEY })
       void queryClient.invalidateQueries({ queryKey: ['winners'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard_snapshot'] })
     } catch {
@@ -510,7 +491,7 @@ export function RafflePage() {
       )
       setConfirmLock(false)
       void queryClient.invalidateQueries({ queryKey: ['settings'] })
-      void queryClient.invalidateQueries({ queryKey: ['raffle_pool'] })
+      void queryClient.invalidateQueries({ queryKey: RAFFLE_POOL_QUERY_KEY })
       void queryClient.invalidateQueries({ queryKey: ['raffle_late_pool'] })
     } catch {
       toast.error('Could not update the raffle lock. Check the network and try again.')
@@ -531,23 +512,35 @@ export function RafflePage() {
     <section className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Raffle Management</h1>
-        <Button
-          type="button"
-          className="h-11 px-4 text-base"
-          disabled={pool.isPending || !hasPool}
-          onClick={() => {
-            setAddError(null)
-            setAddOpen(true)
-            void pool.refetch()
-          }}
-        >
-          <Plus className="size-4" aria-hidden />
-          Add winner
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 px-4 text-base"
+            disabled={pool.isPending || !hasPool}
+            onClick={() => {
+              setAddError(null)
+              setAddOpen(true)
+              void pool.refetch()
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            Manual winner
+          </Button>
+          <Button
+            type="button"
+            className="h-11 px-4 text-base"
+            disabled={pool.isPending || !hasPool}
+            onClick={() => navigate('/admin/raffle/wheel')}
+          >
+            <Dices className="size-4" aria-hidden />
+            Spin the Wheel
+          </Button>
+        </div>
       </div>
 
       <p className="text-sm text-muted-foreground">
-        The wheel is an external site. Record winners here manually.
+        Spin the wheel to draw winners from the eligible pool, or record one manually.
       </p>
 
       <div className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[3fr_2fr]">
